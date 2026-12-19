@@ -221,7 +221,7 @@ fun AboutScreen(
                 "JADX Engine" to "DEX to Java source decompiler",
                 "DexLib2" to "DEX bytecode & Smali analysis",
                 "AXML Decoder" to "Binary AndroidManifest & XML parser",
-                "CodeAssist .caproj Builder" to "Full Android project tree exporter",
+                "CodeAssist .caproj Builder" to "Full Android project tree exporter + .caproj → signed APK builder",
                 "APK Signature (apksig)" to "v1 & v2 APK signing and verification",
                 "BouncyCastle" to "X.509 cryptographic certificate generation",
                 "Android SQLite" to "Native local project & settings storage",

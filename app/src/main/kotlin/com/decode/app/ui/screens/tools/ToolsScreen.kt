@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.decode.app.DecodeApp
 import com.decode.app.engine.ApkProcessor
 import com.decode.app.engine.axml.AxmlParser
+import com.decode.app.engine.caproj.CaprojApkBuilder
 import com.decode.app.engine.caproj.CaprojGenerator
 import com.decode.app.engine.dex.DexAnalyzer
 import com.decode.app.engine.elf.ElfEditor
@@ -103,7 +104,7 @@ private data class ToolOutputState(
 )
 
 val tools = listOf(
-    ToolItem("caproj", "CodeAssist .caproj Builder", "Generate complete buildable .caproj project tree from APK or Workspace", Icons.Filled.CreateNewFolder, "CodeAssist"),
+    ToolItem("caproj", "CodeAssist .caproj Builder", "Generate buildable .caproj tree from APK/Workspace OR build .caproj into signed APK", Icons.Filled.CreateNewFolder, "CodeAssist"),
     ToolItem("analyzer", "APK Analyzer", "Inspect APK structure and metadata", Icons.Filled.Visibility, "Analysis"),
     ToolItem("decompiler", "DEX Decompiler", "Decompile DEX to Java with JADX", Icons.Filled.Code, "Analysis"),
     ToolItem("smali", "Smali Assembler", "Assemble/disassemble DEX bytecode", Icons.Filled.SwapHoriz, "Development"),
@@ -192,10 +193,10 @@ fun ToolsScreen(
                 return@launch
             }
             isWorking = true
-            workingLabel = if (toolId == "caproj") {
-                "Building full CodeAssist .caproj tree..."
-            } else {
-                "Running ${tools.find { it.id == toolId }?.name ?: "Tool"}..."
+            workingLabel = when (toolId) {
+                "caproj" -> "Building full CodeAssist .caproj tree..."
+                "caproj_apk" -> "Building signed APK from .caproj..."
+                else -> "Running ${tools.find { it.id == toolId }?.name ?: "Tool"}..."
             }
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -231,7 +232,22 @@ fun ToolsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Generates a complete CodeAssist (.caproj) project with manifest.json, module.toml, Gradle files, decompiled Java sources, decoded XMLs, resources, assets & jniLibs.",
+                        text = "Generates a complete CodeAssist (.caproj) project with manifest.json, module.toml, Gradle files, decompiled Java sources, decoded XMLs, resources, assets & jniLibs. Original DEX + resource IDs (.decode/) भी साथ रहते हैं ताकि .caproj वापस APK में build हो सके।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showCaprojDialog = false
+                            activeToolId = "caproj_apk"
+                            filePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Build .caproj → Signed APK")
+                    }
+                    Text(
+                        text = "ऊपर वाला बटन किसी भी .caproj फ़ाइल को unpack करके resources + manifest + DEX/स्माली को ARSCLib से compile करके signed APK बनाता है।",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -640,6 +656,36 @@ private fun formatCaprojOutput(res: CaprojGenerator.CaprojBuildResult): ToolOutp
     }
 }
 
+private fun formatCaprojApkOutput(res: CaprojApkBuilder.ApkBuildResult): ToolOutputState {
+    return if (res.success && res.outputFile != null) {
+        val summary = buildString {
+            appendLine("Project: ${res.projectName}")
+            appendLine("Package: ${res.packageName}")
+            appendLine("Version: ${res.versionName} (${res.versionCode})")
+            appendLine("Output APK: ${res.outputFile.name} (${formatBytes(res.outputFile.length())})")
+            appendLine("Signed: ${if (res.signed) "Yes (debug key)" else "No"}")
+            appendLine()
+            appendLine("Build Details:")
+            appendLine(" • DEX files: ${res.dexCount}")
+            appendLine(" • Resources encoded: ${res.resCount}")
+            appendLine(" • Assets: ${res.assetsCount}")
+            appendLine(" • Native libs (jniLibs): ${res.jniLibsCount}")
+            appendLine("\nTap 'Save File' below to export the APK.")
+        }
+        ToolOutputState(
+            title = "APK Built from .caproj",
+            summary = summary,
+            exportFile = res.outputFile,
+            exportDefaultName = res.outputFile.name
+        )
+    } else {
+        ToolOutputState(
+            title = "Build .caproj → APK Failed",
+            summary = res.error ?: "Could not build APK from .caproj"
+        )
+    }
+}
+
 private suspend fun executeToolOnUri(
     context: Context,
     toolId: String,
@@ -660,6 +706,11 @@ private suspend fun executeToolOnUri(
             val outCaproj = File(workDir, "${inputFile.nameWithoutExtension}.caproj")
             val res = CaprojGenerator(context).generateFromApk(inputFile, outCaproj) { msg -> onProgress(msg) }
             formatCaprojOutput(res)
+        }
+        "caproj_apk" -> {
+            val outApk = File(workDir, "${inputFile.nameWithoutExtension}_built.apk")
+            val res = CaprojApkBuilder(context).build(inputFile, outApk) { msg -> onProgress(msg) }
+            formatCaprojApkOutput(res)
         }
         "analyzer" -> runApkAnalyzer(inputFile, workDir)
         "decompiler" -> runDexDecompiler(inputFile, workDir)

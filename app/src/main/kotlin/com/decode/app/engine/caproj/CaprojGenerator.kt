@@ -88,6 +88,15 @@ class CaprojGenerator(private val context: Context? = null) {
             val useArscLib = decodedResDir != null && !decodedManifestRaw.isNullOrBlank()
             var arscIdToRef: Map<Int, String> = emptyMap()
 
+            // .decode/ sidecar: original public.xml (resource IDs) for caproj -> APK build
+            if (decodedResDir != null) {
+                val rawPublic = File(decodedResDir, "values/public.xml")
+                if (rawPublic.isFile) {
+                    val decodeDir = File(projectDir, ".decode").apply { mkdirs() }
+                    runCatching { rawPublic.copyTo(File(decodeDir, "public.xml"), overwrite = true) }
+                }
+            }
+
             if (useArscLib) {
                 onProgress("Step 1/5: decoded resources .caproj tree में रखे जा रहे हैं...")
                 resFilesCount = copyDecodedResourcesSafe(decodedResDir, destResDir) { copied, total, name ->
@@ -322,6 +331,14 @@ public class MainActivity extends Activity {
                 javaFilesCount = 1
             }
 
+            // .decode/ sidecar: original DEX files so .caproj can be built back to a working APK
+            if (dexFiles.isNotEmpty()) {
+                val decodeDexDir = File(projectDir, ".decode/dex").apply { mkdirs() }
+                dexFiles.forEach { dex ->
+                    runCatching { dex.copyTo(File(decodeDexDir, dex.name), overwrite = true) }
+                }
+            }
+
             dexTempDir.deleteRecursively()
 
             // Step 4: CodeAssist प्रोजेक्ट और बिल्ड फाइलें लिखें
@@ -455,6 +472,11 @@ public class MainActivity extends Activity {
             onProgress?.invoke("Step 2/5: Resources (res/) साफ और मैप किए जा रहे हैं...")
             val srcResDir = File(workspaceDir, "res")
             val destResDir = File(appMainDir, "res").apply { mkdirs() }
+            val wsPublic = File(srcResDir, "values/public.xml")
+            if (wsPublic.isFile) {
+                val decodeDir = File(stagingDir, ".decode").apply { mkdirs() }
+                runCatching { wsPublic.copyTo(File(decodeDir, "public.xml"), overwrite = true) }
+            }
             if (srcResDir.exists() && srcResDir.isDirectory) {
                 resCount = copyAndSanitizeResourcesSafe(srcResDir, destResDir) { pngFile ->
                     val lower = pngFile.name.lowercase()
@@ -504,6 +526,22 @@ public class MainActivity extends Activity {
                 detectedLibsOut = detectedLibs,
                 onProgress = onProgress
             ).coerceAtLeast(javaCount)
+
+            // Sidecar: any existing DEX files in workspace, for caproj -> APK build
+            val wsDexFiles = workspaceDir.walkTopDown()
+                .maxDepth(5)
+                .filter { it.isFile && it.name.matches(Regex("classes\\d*\\.dex")) }
+                .filter { f ->
+                    val p = f.absolutePath.replace('\\', '/')
+                    !p.contains("/assets/") && !p.contains("/res/") && !p.contains("/.decode/")
+                }
+                .toList()
+            if (wsDexFiles.isNotEmpty()) {
+                val decodeDexDir = File(stagingDir, ".decode/dex").apply { mkdirs() }
+                wsDexFiles.forEach { dex ->
+                    runCatching { dex.copyTo(File(decodeDexDir, dex.name), overwrite = true) }
+                }
+            }
 
             onProgress?.invoke("Step 5/5: CodeAssist प्रोजेक्ट पैकेज (.caproj) बनाया जा रहा है...")
             val detectedDeps = detectRequiredDependenciesSafe(appMainDir, detectedLibs)
