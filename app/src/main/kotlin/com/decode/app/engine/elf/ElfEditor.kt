@@ -942,3 +942,10 @@ class ElfEditor {
     }
 
 }
+
+typealias ElfHeaderDetail = ElfEditor.ElfHeaderDetail
+typealias ElfSectionDetail = ElfEditor.ElfSectionDetail
+typealias ElfSegmentDetail = ElfEditor.ElfSegmentDetail
+typealias ElfSymbolKind = ElfEditor.ElfSymbolKind
+typealias ElfSymbolDetail = ElfEditor.ElfSymbolDetail
+typealias ElfDetailedInfo = ElfEditor.ElfDetailedInfo

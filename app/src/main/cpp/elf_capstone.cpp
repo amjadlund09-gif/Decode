@@ -1,9 +1,10 @@
 #include <jni.h>
-#include <capstone/capstone.h>
+#include <capstone.h>
 #include <android/log.h>
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <cstdint>
 
 #define LOG_TAG "ElfCapstone"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
