@@ -796,6 +796,8 @@ class ElfEditor {
                 jniMethods = strings.map { it.value }.filter { it.startsWith("Java_") && it.length > 8 }.distinct(),
                 detectedEngineOrSdk = detectNativeLibraryEngine(soFile.name, strings)
             )
+        } catch (e: OutOfMemoryError) {
+            invalidDetailed(soFile, "फाइल बहुत बड़ी है (memory limit)")
         } catch (e: Exception) {
             invalidDetailed(soFile, e.message ?: "ELF पार्सिंग त्रुटि")
         }

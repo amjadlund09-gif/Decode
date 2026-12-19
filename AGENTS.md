@@ -24,6 +24,7 @@ com.decode.app/
 │   └── components/       # Reusable UI components
 ├── engine/               # Reverse engineering engines
 │   ├── reandroid/        # ARSCLib-based resource decode/rebuild + smali compiler
+│   ├── elf/              # Detailed ELF parser + Capstone JNI disassembler
 │   ├── apktool/          # Legacy resource decode/rebuild fallback
 │   ├── smali/            # DEX assembly/disassembly
 │   ├── dex/              # DEX analysis & decompilation
@@ -52,6 +53,7 @@ com.decode.app/
 ### Build System
 - Native module.toml build (CodeAssist); Gradle files kept only in `.platform/gradle-backup`
 - ARSCLib bundled jar at `app/libs/arsclib.jar` (declared in `module.toml` as `arsclib.jar` and `.platform/libraries.json`)
+- Capstone JNI binaries at `app/src/main/jniLibs/{arm64-v8a,armeabi-v7a}/libelf_capstone.so` (source in `third_party/ElfCapstoneJNI`)
 
 ### Dependencies
 - Always check existing dependencies before adding new ones

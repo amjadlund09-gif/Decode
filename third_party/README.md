@@ -11,3 +11,11 @@ Source used as reference:
 - `SmaliCompiler.java` / `SmaliUtil.java` for the `smali/classes*` directory convention
 
 License: Apache 2.0 (see `APKEditor/LICENSE`).
+
+## Capstone / ELF JNI
+
+`ElfCapstoneJNI/` holds the source of the small JNI bridge used by
+`com.decode.app.engine.elf.ElfDisassembler`. The compiled `libelf_capstone.so`
+for `arm64-v8a` and `armeabi-v7a` is shipped in `app/src/main/jniLibs/` so no
+NDK is needed to build the app. Capstone is BSD 3-Clause (see
+`ElfCapstoneJNI/LICENSE-Capstone.txt`).

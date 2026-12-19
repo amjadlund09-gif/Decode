@@ -13,7 +13,7 @@ Decode is an open-source APK reverse engineering and editing suite that lets you
 - **APK Rebuilding** — Rebuild modified APKs with proper structure
 - **APK Signing** — Sign APKs with v1/v2/v3 signature schemes
 - **File Editor** — Built-in code editor with syntax highlighting
-- **ELF Analysis** — Inspect native library headers
+- **ELF Native Analyzer** — Native library explorer, ELF header/sections/segments, strings, symbols, functions and ARM64/ARM32 disassembly
 - **SVG Rendering** — Preview and convert SVG resources
 - **Image Optimization** — Compress and optimize PNG images
 - **Project Management** — Track recent projects with Room database
@@ -34,6 +34,7 @@ Decode integrates the following open-source tools internally:
 | Tool | Description | License |
 |------|-------------|---------|
 | [ARSCLib (ReAndroid)](https://github.com/REAndroid/ARSCLib) | Binary resource decode/encode and smali compiler | Apache 2.0 |
+| [Capstone](https://www.capstone-engine.org/) | ARM64/ARM32 disassembly engine (JNI wrapper in `third_party/ElfCapstoneJNI`) | BSD 3-Clause |
 | [APKEditor](https://github.com/REAndroid/APKEditor) | Reference resource editor source (in `third_party/APKEditor`) | Apache 2.0 |
 | [Apktool](https://ibotpeaches.github.io/Apktool/) | Resource decompilation and recompilation | Apache 2.0 |
 | [AAPT2](https://developer.android.com/studio/command-line/aapt2) | Android Asset Packaging Tool | Apache 2.0 |

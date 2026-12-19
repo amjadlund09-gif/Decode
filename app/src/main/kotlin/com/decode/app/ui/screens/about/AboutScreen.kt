@@ -216,6 +216,7 @@ fun AboutScreen(
 
             val libraries = listOf(
                 "ARSCLib (ReAndroid)" to "APK resources decode/rebuild & smali compiler",
+                "Capstone Engine" to "ARM64 & ARM32 native disassembly (JNI)",
                 "APKEditor" to "Resource editing toolset by REAndroid (Apache 2.0)",
                 "JADX Engine" to "DEX to Java source decompiler",
                 "DexLib2" to "DEX bytecode & Smali analysis",

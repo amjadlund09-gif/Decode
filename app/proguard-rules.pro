@@ -12,3 +12,8 @@
 -dontwarn com.reandroid.**
 -dontwarn javax.security.auth.**
 -dontwarn java.beans.**
+
+-keep class com.decode.app.engine.elf.ElfDisassembler { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}

@@ -7,7 +7,6 @@ plugins {
 android {
     namespace = "com.decode.app"
     compileSdk = 35
-    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.decode.app"
@@ -19,9 +18,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
-        }
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -36,12 +32,6 @@ android {
         }
         debug {
             isMinifyEnabled = false
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
