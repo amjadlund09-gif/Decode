@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "libraries": [
+    {
+      "name": "arsclib.jar",
+      "kind": "JAR",
+      "classes": [
+        "app/libs/arsclib.jar"
+      ],
+      "sources": []
+    }
+  ]
+}

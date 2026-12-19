@@ -1,0 +1,66 @@
+version = 2
+
+[module]
+type = "android-app"
+name = "app"
+languageLevel = "JAVA_17"
+output = "build/classes"
+
+[sourceSets.androidTest]
+scope = "TEST_IMPLEMENTATION"
+java = ["src/androidTest/java", "src/androidTest/kotlin"]
+resources = ["src/androidTest/resources"]
+
+[sourceSets.debug]
+scope = "IMPLEMENTATION"
+aidl = ["src/debug/aidl"]
+assets = ["src/debug/assets"]
+java = ["src/debug/java", "src/debug/kotlin"]
+jniLibs = ["src/debug/jniLibs"]
+res = ["src/debug/res"]
+resources = ["src/debug/resources"]
+
+[sourceSets.main]
+scope = "IMPLEMENTATION"
+aidl = ["src/main/aidl"]
+assets = ["src/main/assets"]
+java = ["src/main/java", "src/main/kotlin"]
+jniLibs = ["src/main/jniLibs"]
+res = ["src/main/res"]
+resources = ["src/main/resources"]
+
+[sourceSets.release]
+scope = "IMPLEMENTATION"
+aidl = ["src/release/aidl"]
+assets = ["src/release/assets"]
+java = ["src/release/java", "src/release/kotlin"]
+jniLibs = ["src/release/jniLibs"]
+res = ["src/release/res"]
+resources = ["src/release/resources"]
+
+[sourceSets.test]
+scope = "TEST_IMPLEMENTATION"
+java = ["src/test/java", "src/test/kotlin"]
+resources = ["src/test/resources"]
+
+[dependencies]
+implementation = ["arsclib.jar", { platform = "androidx.compose:compose-bom:2024.10.01" }, "androidx.core:core-ktx:1.13.1", "androidx.activity:activity-compose:1.9.3", "androidx.compose.ui:ui", "androidx.compose.ui:ui-graphics", "androidx.compose.ui:ui-tooling-preview", "androidx.compose.material3:material3", "androidx.compose.material:material-icons-extended", "androidx.compose.foundation:foundation", "androidx.navigation:navigation-compose:2.8.3", "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7", "androidx.lifecycle:lifecycle-runtime-compose:2.8.7", "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7", "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1", "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1", "com.android.tools.build:apksig:8.2.2", "org.bouncycastle:bcprov-jdk18on:1.78.1", "org.bouncycastle:bcpkix-jdk18on:1.78.1", "org.smali:dexlib2:2.5.2", "io.github.skylot:jadx-core:1.5.0", "io.github.skylot:jadx-dex-input:1.5.0", "org.slf4j:slf4j-nop:2.0.16", "com.caverock:androidsvg-aar:1.4", "io.coil-kt:coil-compose:2.7.0", "kotlin-stdlib"]
+testImplementation = ["junit:junit:4.13.2", "androidx.test.ext:junit:1.2.1", "androidx.test.espresso:espresso-core:3.6.1", "androidx.compose.ui:ui-test-junit4"]
+
+[dependencies.debug]
+implementation = ["androidx.compose.ui:ui-tooling", "androidx.compose.ui:ui-test-manifest"]
+
+[android]
+namespace = "com.decode.app"
+compileSdk = 35
+minSdk = 26
+targetSdk = 34
+manifest = "src/main/AndroidManifest.xml"
+versionCode = 1
+versionName = "1.0.0"
+isApplication = true
+manifestPlaceholders = []
+buildConfigFields = []
+buildTypes = [{ name = "debug", debuggable = true, minifyEnabled = false, shrinkResources = false }, { name = "release", debuggable = false, minifyEnabled = true, shrinkResources = true, proguardFiles = ["proguard-android-optimize.txt", "proguard-rules.pro"] }]
+compose = true
+buildConfig = false
