@@ -119,7 +119,8 @@ val tools = listOf(
 @Composable
 fun ToolsScreen(
     onNavigateBack: () -> Unit,
-    onOpenEditor: (String) -> Unit = {}
+    onOpenEditor: (String) -> Unit = {},
+    onOpenElfAnalyzer: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as DecodeApp
@@ -166,6 +167,30 @@ fun ToolsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
 
         scope.launch {
+            if (toolId == "elf") {
+                isWorking = true
+                workingLabel = "ELF session तैयार की जा रही है..."
+                try {
+                    val displayName = queryDisplayName(context, uri)
+                    val destDir = File(context.cacheDir, "elf_inputs").apply { mkdirs() }
+                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifEmpty { "native_file" }
+                    val dest = File(destDir, "${System.currentTimeMillis()}_$safeName")
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(dest).use { output -> input.copyTo(output, 32768) }
+                        } ?: throw IllegalStateException("फाइल खोली नहीं जा सकी")
+                    }
+                    isWorking = false
+                    onOpenElfAnalyzer(dest.absolutePath)
+                } catch (t: Throwable) {
+                    isWorking = false
+                    outputState = ToolOutputState(
+                        title = "ELF Analyzer",
+                        summary = "फाइल तैयार नहीं हो सकी: ${t.message ?: t.javaClass.simpleName}"
+                    )
+                }
+                return@launch
+            }
             isWorking = true
             workingLabel = if (toolId == "caproj") {
                 "Building full CodeAssist .caproj tree..."
@@ -644,7 +669,6 @@ private suspend fun executeToolOnUri(
         "optimizer" -> runImageOptimizer(inputFile, workDir)
         "axml" -> runAxmlViewer(inputFile, workDir)
         "svg" -> runSvgRenderer(inputFile, workDir)
-        "elf" -> runElfAnalyzer(inputFile, workDir)
         else -> ToolOutputState("Done", "Processed ${inputFile.name}")
     }
 }
@@ -952,51 +976,6 @@ private fun runSvgRenderer(inputFile: File, workDir: File): ToolOutputState {
     } else {
         ToolOutputState("SVG Render Failed", "Invalid or unsupported SVG file")
     }
-}
-
-private fun runElfAnalyzer(inputFile: File, workDir: File): ToolOutputState {
-    val editor = ElfEditor()
-    if (inputFile.extension.equals("apk", true)) {
-        val sb = StringBuilder("Native ELF Libraries in ${inputFile.name}:\n\n")
-        var count = 0
-        ZipFile(inputFile).use { zip ->
-            zip.entries().asSequence()
-                .filter { !it.isDirectory && it.name.endsWith(".so") }
-                .forEach { entry ->
-                    count++
-                    val tmpSo = File(workDir, "lib_$count.so")
-                    zip.getInputStream(entry).use { inp ->
-                        FileOutputStream(tmpSo).use { out -> inp.copyTo(out) }
-                    }
-                    val h = editor.readHeader(tmpSo)
-                    sb.appendLine("• ${entry.name}")
-                    if (h.isElf) {
-                        sb.appendLine("  Arch: ${if (h.is32Bit) "32-bit" else "64-bit"} | ${if (h.littleEndian) "Little Endian" else "Big Endian"}")
-                        sb.appendLine("  Entry: 0x${h.entryPoint.toString(16)} | Sections: ${h.sectionCount} | Segments: ${h.segmentCount}\n")
-                    } else {
-                        sb.appendLine("  Not a valid ELF binary\n")
-                    }
-                }
-        }
-        if (count == 0) sb.appendLine("No native .so libraries found in this APK.")
-        return ToolOutputState("ELF Native Analyzer", sb.toString())
-    }
-
-    val header = editor.readHeader(inputFile)
-    val summary = if (header.isElf) {
-        buildString {
-            appendLine("File: ${inputFile.name} (${formatBytes(inputFile.length())})")
-            appendLine("Valid ELF Header: Yes (0x7F ELF)")
-            appendLine("Architecture: ${if (header.is32Bit) "32-bit (ELF32)" else "64-bit (ELF64)"}")
-            appendLine("Byte Order: ${if (header.littleEndian) "Little Endian" else "Big Endian"}")
-            appendLine("Entry Point: 0x${header.entryPoint.toString(16)}")
-            appendLine("Section Headers: ${header.sectionCount}")
-            appendLine("Program Segments: ${header.segmentCount}")
-        }
-    } else {
-        "File ${inputFile.name} is not a valid ELF binary."
-    }
-    return ToolOutputState("ELF Analyzer", summary)
 }
 
 private fun extractArscStrings(bytes: ByteArray): List<String> {

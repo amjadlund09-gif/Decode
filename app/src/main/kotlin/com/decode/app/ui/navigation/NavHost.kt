@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.decode.app.ui.screens.about.AboutScreen
 import com.decode.app.ui.screens.editor.EditorScreen
+import com.decode.app.ui.screens.elf.ElfAnalyzerScreen
 import com.decode.app.ui.screens.home.HomeScreen
 import com.decode.app.ui.screens.project.ProjectScreen
 import com.decode.app.ui.screens.tools.ToolsScreen
@@ -18,10 +19,12 @@ object Routes {
     const val HOME = "home"
     const val EDITOR = "editor/{filePath}"
     const val TOOLS = "tools"
+    const val ELF = "elf/{sourcePath}"
     const val PROJECT = "project/{projectId}"
     const val ABOUT = "about"
 
     fun editor(filePath: String) = "editor/${Uri.encode(filePath)}"
+    fun elf(sourcePath: String) = "elf/${Uri.encode(sourcePath)}"
     fun project(projectId: String) = "project/${Uri.encode(projectId)}"
 }
 
@@ -68,7 +71,21 @@ fun AppNavHost(modifier: Modifier = Modifier) {
                 onNavigateBack = { navController.popBackStack() },
                 onOpenEditor = { filePath ->
                     navController.navigate(Routes.editor(filePath))
+                },
+                onOpenElfAnalyzer = { sourcePath ->
+                    navController.navigate(Routes.elf(sourcePath))
                 }
+            )
+        }
+
+        composable(
+            route = Routes.ELF,
+            arguments = listOf(navArgument("sourcePath") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val encodedPath = backStackEntry.arguments?.getString("sourcePath") ?: ""
+            ElfAnalyzerScreen(
+                sourcePath = Uri.decode(encodedPath),
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
