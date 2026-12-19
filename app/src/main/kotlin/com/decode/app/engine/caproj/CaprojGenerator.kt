@@ -6,6 +6,9 @@ import com.decode.app.data.model.Project
 import com.decode.app.engine.arsc.ArscParser
 import com.decode.app.engine.axml.AxmlParser
 import com.decode.app.engine.dex.Dex2JarConverter
+import com.reandroid.apk.APKLogger
+import com.reandroid.apk.ApkModule
+import com.reandroid.apk.ApkModuleXmlDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -64,41 +67,64 @@ class CaprojGenerator(private val context: Context? = null) {
         val appMainDir = File(appModuleDir, "src/main").apply { mkdirs() }
 
         return try {
-            onProgress("Step 1/5: resources.arsc और AndroidManifest.xml डिकोड हो रहे हैं...")
+            onProgress("Step 1/5: ARSCLib से resources और manifest डिकोड हो रहे हैं...")
 
-            var arscResult = ArscParser.ArscResult(emptyMap(), emptyMap())
-            var rawManifestBytes: ByteArray? = null
             val dexFiles = mutableListOf<File>()
             var bestLauncherIconBytes: ByteArray? = null
             var bestLauncherIconSize = -1
-
-            ZipFile(apkFile).use { zip ->
-                zip.getEntry("resources.arsc")?.let { arscEntry ->
-                    val arscBytes = zip.getInputStream(arscEntry).use { it.readBytes() }
-                    arscResult = arscParser.parse(arscBytes)
-                }
-                zip.getEntry("AndroidManifest.xml")?.let { manifestEntry ->
-                    rawManifestBytes = zip.getInputStream(manifestEntry).use { it.readBytes() }
-                }
-            }
-
             var resFilesCount = 0
             val destResDir = File(appMainDir, "res").apply { mkdirs() }
+            val arscDecodedDir = File(stagingRoot, "_arsc_decoded")
 
-            for ((relValPath, xmlContent) in arscResult.valuesXmlFiles) {
-                if (relValPath.endsWith("public.xml", ignoreCase = true)) continue
-                val outFile = File(destResDir, relValPath)
-                outFile.parentFile?.mkdirs()
-                val sanitizedXml = sanitizeResourceXml(xmlContent, outFile.name)
-                outFile.writeText(sanitizedXml, Charsets.UTF_8)
-                resFilesCount++
+            val arscDecoded = decodeApkResourcesArscLib(apkFile, arscDecodedDir) { msg ->
+                onProgress("Step 1/5: $msg")
+            }
+            val decodedResDir = if (arscDecoded) findDecodedResDir(arscDecodedDir) else null
+            var decodedManifestRaw: String? = if (arscDecoded) {
+                File(arscDecodedDir, "AndroidManifest.xml").takeIf { it.isFile }?.readText(Charsets.UTF_8)
+            } else {
+                null
+            }
+            val useArscLib = decodedResDir != null && !decodedManifestRaw.isNullOrBlank()
+            var arscIdToRef: Map<Int, String> = emptyMap()
+
+            if (useArscLib) {
+                onProgress("Step 1/5: decoded resources .caproj tree में रखे जा रहे हैं...")
+                resFilesCount = copyDecodedResourcesSafe(decodedResDir, destResDir) { copied, total, name ->
+                    onProgress("Step 2/5: resources render हो रहे हैं ($copied/$total) $name")
+                }
+            } else {
+                decodedManifestRaw = null
+                onProgress("Step 1/5: fallback decoder से resources.arsc और AndroidManifest.xml डिकोड हो रहे हैं...")
+                var arscResult = ArscParser.ArscResult(emptyMap(), emptyMap())
+                var rawManifestBytes: ByteArray? = null
+                ZipFile(apkFile).use { zip ->
+                    zip.getEntry("resources.arsc")?.let { arscEntry ->
+                        val arscBytes = zip.getInputStream(arscEntry).use { it.readBytes() }
+                        arscResult = arscParser.parse(arscBytes)
+                    }
+                    zip.getEntry("AndroidManifest.xml")?.let { manifestEntry ->
+                        rawManifestBytes = zip.getInputStream(manifestEntry).use { it.readBytes() }
+                    }
+                }
+
+                for ((relValPath, xmlContent) in arscResult.valuesXmlFiles) {
+                    val normalized = relValPath.replace('\\', '/').removePrefix("res/").trimStart('/')
+                    if (normalized.isEmpty() || normalized.endsWith("public.xml", ignoreCase = true)) continue
+                    val outFile = File(destResDir, normalized)
+                    outFile.parentFile?.mkdirs()
+                    outFile.writeText(xmlContent, Charsets.UTF_8)
+                    resFilesCount++
+                }
+
+                arscIdToRef = arscResult.idToRef
+                decodedManifestRaw = rawManifestBytes?.let {
+                    axmlParser.decodeBinaryXml(it, arscResult.idToRef)
+                } ?: defaultManifest("com.decoded.app")
             }
 
-            val decodedManifestRaw = rawManifestBytes?.let {
-                axmlParser.decodeBinaryXml(it, arscResult.idToRef)
-            } ?: defaultManifest("com.decoded.app")
-
-            val parsedInfo = axmlParser.parse(decodedManifestRaw.toByteArray(Charsets.UTF_8))
+            val sourceManifestXml = decodedManifestRaw
+            val parsedInfo = axmlParser.parse(sourceManifestXml.toByteArray(Charsets.UTF_8))
             val meta = ManifestMetadata(
                 packageName = parsedInfo.packageName?.takeIf { it.isNotBlank() } ?: "com.decoded.app",
                 versionCode = (parsedInfo.versionCode ?: 1).coerceAtLeast(1),
@@ -107,12 +133,12 @@ class CaprojGenerator(private val context: Context? = null) {
                 targetSdk = (parsedInfo.targetSdk ?: 34).coerceIn(24, 35)
             )
 
-            val manifestClasses = collectManifestComponentClasses(decodedManifestRaw, meta.packageName)
-            val appName = extractAppLabel(decodedManifestRaw, File(destResDir, "values/strings.xml"))
+            val manifestClasses = collectManifestComponentClasses(sourceManifestXml, meta.packageName)
+            val appName = extractAppLabel(sourceManifestXml, File(destResDir, "values/strings.xml"))
                 ?: apkFile.nameWithoutExtension.ifBlank { meta.packageName.substringAfterLast('.') }
 
             // AAPT2-Safe Manifest
-            val cleanManifest = sanitizeAndroidManifestSafe(decodedManifestRaw)
+            val cleanManifest = sanitizeAndroidManifestSafe(sourceManifestXml)
             File(appMainDir, "AndroidManifest.xml").writeText(cleanManifest, Charsets.UTF_8)
 
             val stringsXmlFile = File(destResDir, "values/strings.xml")
@@ -130,7 +156,7 @@ class CaprojGenerator(private val context: Context? = null) {
                 resFilesCount++
             }
 
-            onProgress("Step 2/5: Resources, Assets और Native Libraries निकाले जा रहे हैं...")
+            onProgress("Step 2/5: Assets और Native Libraries निकाले जा रहे हैं...")
             var assetsCount = 0
             var jniLibsCount = 0
             val copyBuffer = ByteArray(65536)
@@ -154,6 +180,7 @@ class CaprojGenerator(private val context: Context? = null) {
                         }
 
                         name.startsWith("res/") -> {
+                            if (useArscLib) continue
                             val relRes = name.removePrefix("res/")
                             if (relRes.isEmpty()) continue
                             val fileNameOnly = relRes.substringAfterLast('/').lowercase()
@@ -166,7 +193,7 @@ class CaprojGenerator(private val context: Context? = null) {
                             if (lower.endsWith(".xml")) {
                                 val rawBytes = zip.getInputStream(entry).use { it.readBytes() }
                                 val decoded = if (axmlParser.isBinaryXml(rawBytes)) {
-                                    axmlParser.decodeBinaryXml(rawBytes, arscResult.idToRef)
+                                    axmlParser.decodeBinaryXml(rawBytes, arscIdToRef)
                                 } else {
                                     String(rawBytes, Charsets.UTF_8)
                                 }
@@ -250,10 +277,13 @@ class CaprojGenerator(private val context: Context? = null) {
                 }
             }
 
+            onProgress("Step 2/5: AAPT2-safe resource cleanup (strings, attrs, 9-patch, names)...")
+            sanitizeResourceTree(destResDir) { done, total, name ->
+                onProgress("Step 2/5: resources साफ हो रहे हैं ($done/$total) $name")
+            }
+
             // मिसिंग @style / @string / @color रेफरेंस की भरपाई करें ताकि AAPT2 फेल न हो
             ensureReferencedValuesExistSafe(cleanManifest, destResDir, appName)
-
-            arscResult = ArscParser.ArscResult(emptyMap(), emptyMap())
             System.gc()
 
             // Step 3: Hybrid Decompilation (JADX + dexlib2 fallback)
@@ -438,6 +468,11 @@ public class MainActivity extends Activity {
                 }
             }
 
+            onProgress?.invoke("Step 2/5: AAPT2-safe resource cleanup (strings, attrs, 9-patch, names)...")
+            sanitizeResourceTree(destResDir) { done, total, name ->
+                onProgress?.invoke("Step 2/5: resources साफ हो रहे हैं ($done/$total) $name")
+            }
+
             if (sanitizedManifestText.isNotEmpty()) {
                 ensureReferencedValuesExistSafe(sanitizedManifestText, destResDir, displayProjectName)
             }
@@ -510,7 +545,310 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ==================== ARSCLIB RESOURCE DECODE + AAPT2 CLEANUP ====================
+
+    private fun decodeApkResourcesArscLib(
+        apkFile: File,
+        outputDir: File,
+        onProgress: (String) -> Unit
+    ): Boolean {
+        return try {
+            if (outputDir.exists()) outputDir.deleteRecursively()
+            outputDir.mkdirs()
+            val logger = object : APKLogger {
+                override fun logMessage(msg: String) {
+                    if (msg.isNotBlank()) onProgress(msg)
+                }
+                override fun logError(msg: String, tr: Throwable?) {
+                    onProgress("ARSCLib: $msg")
+                }
+                override fun logVerbose(msg: String) {
+                }
+            }
+            val module = ApkModule.loadApkFile(logger, apkFile)
+            try {
+                val decoder = ApkModuleXmlDecoder(module)
+                decoder.setApkLogger(logger)
+                decoder.setSanitizePaths(true)
+                decoder.decode(outputDir)
+            } finally {
+                try { module.close() } catch (_: Throwable) {}
+            }
+            File(outputDir, "AndroidManifest.xml").isFile && findDecodedResDir(outputDir) != null
+        } catch (t: Throwable) {
+            onProgress("ARSCLib decode fallback: ${t.message ?: t.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun findDecodedResDir(root: File): File? {
+        val resources = File(root, "resources")
+        if (!resources.isDirectory) return null
+        val packages = resources.listFiles()?.sortedBy { it.name } ?: return null
+        for (pkg in packages) {
+            val res = File(pkg, "res")
+            if (res.isDirectory) return res
+        }
+        return null
+    }
+
+    private fun copyDecodedResourcesSafe(
+        srcResDir: File,
+        destResDir: File,
+        onProgress: (Int, Int, String) -> Unit
+    ): Int {
+        val files = srcResDir.walkTopDown().filter { it.isFile }.toList()
+        var copied = 0
+        for (file in files) {
+            val rel = file.relativeTo(srcResDir).path.replace('\\', '/')
+            if (rel.isEmpty()) continue
+            val lowerName = file.name.lowercase()
+            if (lowerName == "public.xml" || lowerName == "raws.xml") continue
+            val target = File(destResDir, rel)
+            target.parentFile?.mkdirs()
+            if (lowerName.endsWith(".xml")) {
+                target.writeText(file.readText(Charsets.UTF_8), Charsets.UTF_8)
+            } else {
+                file.copyTo(target, overwrite = true)
+            }
+            copied++
+            if (copied % 20 == 0 || copied == files.size) {
+                onProgress(copied, files.size, rel)
+            }
+        }
+        return copied
+    }
+
+    private fun sanitizeResourceTree(
+        resDir: File,
+        onProgress: ((Int, Int, String) -> Unit)? = null
+    ) {
+        if (!resDir.isDirectory) return
+
+        val nestedRes = File(resDir, "res")
+        if (nestedRes.isDirectory) {
+            nestedRes.walkTopDown().filter { it.isFile }.forEach { file ->
+                val rel = file.relativeTo(nestedRes).path
+                val target = File(resDir, rel)
+                target.parentFile?.mkdirs()
+                if (!target.exists()) file.copyTo(target, overwrite = true)
+            }
+            nestedRes.deleteRecursively()
+        }
+
+        resDir.listFiles()
+            ?.filter { it.isDirectory && (it.name == "values" || it.name.startsWith("values-")) }
+            ?.forEach { valuesDir ->
+                File(valuesDir, "public.xml").delete()
+                File(valuesDir, "raws.xml").delete()
+            }
+
+        val renames = HashMap<String, String>()
+        val allFiles = resDir.walkTopDown().filter { it.isFile }.toList()
+        for (file in allFiles) {
+            val newName = sanitizeResourceFileName(file.name)
+            if (newName == file.name) continue
+            var candidate = newName
+            var target = File(file.parentFile, candidate)
+            var suffix = 1
+            while (target.exists() && target.absolutePath != file.absolutePath) {
+                val dot = newName.lastIndexOf('.')
+                candidate = if (dot > 0) {
+                    newName.substring(0, dot) + "_" + suffix + newName.substring(dot)
+                } else {
+                    newName + "_" + suffix
+                }
+                target = File(file.parentFile, candidate)
+                suffix++
+            }
+            if (file.renameTo(target)) {
+                val oldEntry = resourceEntryName(file.name)
+                val newEntry = resourceEntryName(candidate)
+                if (oldEntry != newEntry) renames[oldEntry] = newEntry
+            }
+        }
+
+        val ninePatchFiles = resDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".9.png", ignoreCase = true) }
+            .toList()
+        for (file in ninePatchFiles) {
+            decodeCompiledNinePatchIfNeeded(file)
+        }
+
+        val xmlFiles = resDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".xml", ignoreCase = true) }
+            .toList()
+        val refRegex = Regex("""(@[a-zA-Z0-9_]+/)([A-Za-z0-9_.$]+)""")
+        var done = 0
+        for (file in xmlFiles) {
+            var content = file.readText(Charsets.UTF_8)
+            content = sanitizeResourceXml(content, file.name)
+            if (renames.isNotEmpty()) {
+                content = refRegex.replace(content) { match ->
+                    val mapped = renames[match.groupValues[2]]
+                    if (mapped != null) match.groupValues[1] + mapped else match.value
+                }
+            }
+            file.writeText(content, Charsets.UTF_8)
+            done++
+            if (done % 50 == 0 || done == xmlFiles.size) {
+                onProgress?.invoke(done, xmlFiles.size, file.relativeTo(resDir).path)
+            }
+        }
+    }
+
+    private fun sanitizeResourceFileName(name: String): String {
+        val lower = name.lowercase()
+        return if (lower.endsWith(".9.png")) {
+            sanitizeResourceBase(name.substring(0, name.length - 6)) + name.substring(name.length - 6)
+        } else {
+            val dot = name.indexOf('.')
+            if (dot <= 0) sanitizeResourceBase(name)
+            else sanitizeResourceBase(name.substring(0, dot)) + name.substring(dot)
+        }
+    }
+
+    private fun sanitizeResourceBase(base: String): String {
+        val sb = StringBuilder(base.length + 1)
+        for (ch in base) {
+            if ((ch in 'a'..'z') || (ch in 'A'..'Z') || (ch in '0'..'9') || ch == '_') {
+                sb.append(ch)
+            } else {
+                sb.append('_')
+            }
+        }
+        if (sb.isEmpty() || sb[0].isDigit()) sb.insert(0, '_')
+        return sb.toString()
+    }
+
+    private fun resourceEntryName(fileName: String): String {
+        return if (fileName.lowercase().endsWith(".9.png")) {
+            fileName.substring(0, fileName.length - 6)
+        } else {
+            fileName.substringBeforeLast('.')
+        }
+    }
+
+    private fun decodeCompiledNinePatchIfNeeded(file: File) {
+        try {
+            val data = file.readBytes()
+            val payload = findPngChunk(data, "npTc") ?: return
+            if (payload.size < 32) return
+            val numX = payload[1].toInt() and 0xFF
+            val numY = payload[2].toInt() and 0xFF
+            val xOffset = readLeInt(payload, 4)
+            val yOffset = readLeInt(payload, 8)
+            if (xOffset < 0 || yOffset < 0 ||
+                xOffset + numX * 4 > payload.size || yOffset + numY * 4 > payload.size
+            ) return
+            val padLeft = readBeInt(payload, 12)
+            val padRight = readBeInt(payload, 16)
+            val padTop = readBeInt(payload, 20)
+            val padBottom = readBeInt(payload, 24)
+            val xDivs = IntArray(numX) { readBeInt(payload, xOffset + it * 4) }
+            val yDivs = IntArray(numY) { readBeInt(payload, yOffset + it * 4) }
+
+            val source = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+            try {
+                val w = source.width
+                val h = source.height
+                if (w <= 0 || h <= 0) return
+                val out = Bitmap.createBitmap(w + 2, h + 2, Bitmap.Config.ARGB_8888)
+                try {
+                    val pixels = IntArray(w * h)
+                    source.getPixels(pixels, 0, w, 0, 0, w, h)
+                    out.setPixels(pixels, 0, w, 1, 1, w, h)
+                    val black = Color.BLACK
+                    var i = 0
+                    while (i + 1 < xDivs.size) {
+                        val from = xDivs[i] + 1
+                        val to = xDivs[i + 1]
+                        for (x in from..to) {
+                            if (x in 0 until w + 2) out.setPixel(x, 0, black)
+                        }
+                        i += 2
+                    }
+                    i = 0
+                    while (i + 1 < yDivs.size) {
+                        val from = yDivs[i] + 1
+                        val to = yDivs[i + 1]
+                        for (y in from..to) {
+                            if (y in 0 until h + 2) out.setPixel(0, y, black)
+                        }
+                        i += 2
+                    }
+                    if (padLeft >= 0 && padRight >= 0) {
+                        for (x in (padLeft + 1)..(w - padRight)) {
+                            if (x in 0 until w + 2) out.setPixel(x, h + 1, black)
+                        }
+                    }
+                    if (padTop >= 0 && padBottom >= 0) {
+                        for (y in (padTop + 1)..(h - padBottom)) {
+                            if (y in 0 until h + 2) out.setPixel(w + 1, y, black)
+                        }
+                    }
+                    FileOutputStream(file).use { stream ->
+                        out.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                    }
+                } finally {
+                    out.recycle()
+                }
+            } finally {
+                source.recycle()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun findPngChunk(data: ByteArray, type: String): ByteArray? {
+        if (data.size < 12) return null
+        var pos = 8
+        while (pos + 12 <= data.size) {
+            val len = readBeInt(data, pos)
+            if (len < 0 || pos + 12 + len > data.size) return null
+            val chunkType = String(data, pos + 4, 4, Charsets.ISO_8859_1)
+            if (chunkType == type) {
+                return data.copyOfRange(pos + 8, pos + 8 + len)
+            }
+            pos += 12 + len
+        }
+        return null
+    }
+
+    private fun readBeInt(bytes: ByteArray, offset: Int): Int {
+        return ((bytes[offset].toInt() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF)
+    }
+
+    private fun readLeInt(bytes: ByteArray, offset: Int): Int {
+        return (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+    }
+
     // ==================== AAPT2-SAFE XML SANITIZERS ====================
+
+    private fun sanitizeAttrsXml(xml: String): String {
+        var content = xml.replace("formats=\"", "format=\"")
+        content = Regex("""format="([^"]*)"""").replace(content) { match ->
+            val formats = match.groupValues[1]
+                .split('|')
+                .joinToString("|") { if (it == "bool") "boolean" else it }
+            "format=\"$formats\""
+        }
+        content = Regex("""<attr\b[^>]*>""").replace(content) { match ->
+            var tag = match.value
+            val format = Regex("""format="([^"]*)"""").find(tag)?.groupValues?.get(1) ?: ""
+            if (format != "integer") {
+                tag = tag.replace(Regex("""\s+(?:min|max)="[^"]*""""), "")
+            }
+            tag
+        }
+        return content
+    }
 
     private fun sanitizeAndroidManifestSafe(rawXml: String): String {
         var xml = rawXml
@@ -599,6 +937,9 @@ public class MainActivity extends Activity {
         }
         if (fileName.equals("strings.xml", ignoreCase = true)) {
             content = sanitizeStringsXmlLinear(content)
+        }
+        if (fileName.equals("attrs.xml", ignoreCase = true)) {
+            content = sanitizeAttrsXml(content)
         }
         return content
     }

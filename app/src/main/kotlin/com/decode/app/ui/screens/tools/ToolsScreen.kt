@@ -199,7 +199,7 @@ fun ToolsScreen(
             }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    executeToolOnUri(context, toolId, uri)
+                    executeToolOnUri(context, toolId, uri) { msg -> workingLabel = msg }
                 }
                 if (toolId == "resource" && result.editableFiles.size == 1 && result.summary.isEmpty()) {
                     onOpenEditor(result.editableFiles.first().absolutePath)
@@ -643,7 +643,8 @@ private fun formatCaprojOutput(res: CaprojGenerator.CaprojBuildResult): ToolOutp
 private suspend fun executeToolOnUri(
     context: Context,
     toolId: String,
-    uri: Uri
+    uri: Uri,
+    onProgress: (String) -> Unit = {}
 ): ToolOutputState {
     val workDir = File(context.cacheDir, "tools_out/${System.currentTimeMillis()}").apply { mkdirs() }
     val displayName = queryDisplayName(context, uri)
@@ -657,7 +658,7 @@ private suspend fun executeToolOnUri(
     return when (toolId) {
         "caproj" -> {
             val outCaproj = File(workDir, "${inputFile.nameWithoutExtension}.caproj")
-            val res = CaprojGenerator(context).generateFromApk(inputFile, outCaproj)
+            val res = CaprojGenerator(context).generateFromApk(inputFile, outCaproj) { msg -> onProgress(msg) }
             formatCaprojOutput(res)
         }
         "analyzer" -> runApkAnalyzer(inputFile, workDir)
