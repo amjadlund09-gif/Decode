@@ -70,6 +70,7 @@ fun HomeScreen(
     val entries by viewModel.entries.collectAsState()
     val currentDir by viewModel.currentDirectory.collectAsState()
     val isProcessing by viewModel.isProcessing.collectAsState()
+    val processingLabel by viewModel.processingLabel.collectAsState()
     val navigateToProject by viewModel.navigateToProject.collectAsState()
 
     var showStorageDialog by remember { mutableStateOf(false) }
@@ -171,6 +172,7 @@ fun HomeScreen(
                 HomeLanding(
                     projects = projects,
                     isProcessing = isProcessing,
+                    processingLabel = processingLabel,
                     onOpenApk = { openApkLauncher.launch(arrayOf("application/vnd.android.package-archive", "application/zip")) },
                     onBrowseStorage = { showStorageDialog = true },
                     onOpenProject = onOpenProject
@@ -180,6 +182,7 @@ fun HomeScreen(
                     currentPath = currentDir?.absolutePath ?: "",
                     entries = entries,
                     isProcessing = isProcessing,
+                    processingLabel = processingLabel,
                     onNavigateUp = { viewModel.navigateUp() },
                     onNavigateInto = { viewModel.navigateInto(it) },
                     onOpenApk = { viewModel.processApkAtPath(context, it) },
@@ -194,6 +197,7 @@ fun HomeScreen(
 private fun HomeLanding(
     projects: List<Project>,
     isProcessing: Boolean,
+    processingLabel: String,
     onOpenApk: () -> Unit,
     onBrowseStorage: () -> Unit,
     onOpenProject: (String) -> Unit
@@ -288,7 +292,7 @@ private fun HomeLanding(
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(12.dp))
-                Text("Processing APK...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(processingLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -354,6 +358,7 @@ private fun FileBrowserView(
     currentPath: String,
     entries: List<FileBrowserEntry>,
     isProcessing: Boolean,
+    processingLabel: String,
     onNavigateUp: () -> Unit,
     onNavigateInto: (FileBrowserEntry) -> Unit,
     onOpenApk: (String) -> Unit,
@@ -393,7 +398,7 @@ private fun FileBrowserView(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Processing APK...")
+                    Text(processingLabel)
                 }
             }
         } else if (entries.isEmpty()) {

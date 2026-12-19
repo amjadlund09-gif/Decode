@@ -25,7 +25,11 @@ class ApkProcessor(private val context: Context? = null) {
     private val reAndroidEngine = ReAndroidEngine()
     private val smaliEngine = SmaliEngine()
 
-    suspend fun processApk(uri: Uri, outputDir: File): Result<ApkInfo> = withContext(Dispatchers.IO) {
+    suspend fun processApk(
+        uri: Uri,
+        outputDir: File,
+        onProgress: (String) -> Unit = {}
+    ): Result<ApkInfo> = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext Result.failure(
             IllegalStateException("Context उपलब्ध नहीं है")
         )
@@ -33,20 +37,25 @@ class ApkProcessor(private val context: Context? = null) {
         val sourceFile = File(ctx.cacheDir, "sources/${outputDir.name}.apk")
         sourceFile.parentFile?.mkdirs()
         try {
+            onProgress("APK copy हो रही है...")
             ctx.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(sourceFile).use { output ->
                     input.copyTo(output, 16384)
                 }
             } ?: return@withContext Result.failure(IllegalArgumentException("फाइल खोली नहीं जा सकी"))
 
-            processApkFromFile(sourceFile, outputDir)
+            processApkFromFile(sourceFile, outputDir, onProgress)
         } catch (e: Exception) {
             if (sourceFile.exists()) sourceFile.delete()
             Result.failure(e)
         }
     }
 
-    suspend fun processApkFromFile(apkFile: File, outputDir: File): Result<ApkInfo> = withContext(Dispatchers.IO) {
+    suspend fun processApkFromFile(
+        apkFile: File,
+        outputDir: File,
+        onProgress: (String) -> Unit = {}
+    ): Result<ApkInfo> = withContext(Dispatchers.IO) {
         if (!apkFile.exists() || !apkFile.isFile) {
             return@withContext Result.failure(IllegalArgumentException("APK फाइल नहीं मिली: ${apkFile.name}"))
         }
@@ -54,9 +63,13 @@ class ApkProcessor(private val context: Context? = null) {
         try {
             val fileSize = apkFile.length()
 
-            // चरण 1: ARSCLib (ReAndroid) से resources + smali डिकोड करें, न हो तो पुराना Apktool engine
-            val reAndroidRes = reAndroidEngine.decode(apkFile, outputDir)
+            // चरण 1: ARSCLib (ReAndroid) से resources + manifest + raw dex fast decode
+            onProgress("Resources और manifest decode हो रहे हैं...")
+            val reAndroidRes = reAndroidEngine.decode(apkFile, outputDir) { msg ->
+                onProgress(msg)
+            }
             if (!reAndroidRes.success) {
+                onProgress("Fallback Apktool decoder पर जा रहे हैं...")
                 val decodeRes = apktoolEngine.decodeApk(apkFile, outputDir)
                 if (!decodeRes.success) {
                     return@withContext Result.failure(
@@ -67,12 +80,14 @@ class ApkProcessor(private val context: Context? = null) {
             }
 
             // चरण 3: AndroidManifest.xml से पैकेज और वर्जन जानकारी निकालें
+            onProgress("Manifest पढ़ा जा रहा है...")
             val manifestFile = File(outputDir, "AndroidManifest.xml")
             val (pkgName, verName, verCode) = parseManifestDetails(
                 manifestFile = manifestFile,
                 fallbackName = apkFile.nameWithoutExtension
             )
 
+            onProgress("Project files finalize हो रही हैं...")
             val totalFiles = outputDir.walkTopDown().filter { it.isFile }.count()
 
             Result.success(

@@ -81,17 +81,18 @@ class ReAndroidEngine {
             outputDir.mkdirs()
 
             val logger = logger(onLog)
+            onLog("ARSCLib: resources, manifest, assets decode हो रहे हैं...")
             val module = ApkModule.loadApkFile(logger, apkFile)
             try {
                 val decoder = ApkModuleXmlDecoder(module)
                 decoder.setApkLogger(logger)
                 decoder.setSanitizePaths(true)
-                decoder.setDexDecoder(SmaliDecoder(onLog))
                 decoder.decode(outputDir)
             } finally {
-                module.close()
+                try { module.close() } catch (_: Throwable) {}
             }
 
+            onLog("ARSCLib: raw dex files copy हो गईं (fast mode)")
             File(outputDir, MARKER_FILE).writeText("arsclib\n", Charsets.UTF_8)
             Result(true, outputDir)
         } catch (e: Throwable) {

@@ -39,6 +39,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
 
+    private val _processingLabel = MutableStateFlow("Processing APK...")
+    val processingLabel: StateFlow<String> = _processingLabel.asStateFlow()
+
     private val _navigateToProject = MutableStateFlow<Long?>(null)
     val navigateToProject: StateFlow<Long?> = _navigateToProject.asStateFlow()
 
@@ -80,11 +83,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun processApk(context: Context, uri: Uri) {
         if (_isProcessing.value) return
         _isProcessing.value = true
+        _processingLabel.value = "Processing APK..."
         viewModelScope.launch {
             try {
                 val stamp = System.currentTimeMillis()
                 val outputDir = File(context.cacheDir, "projects/$stamp")
-                val result = processor.processApk(uri, outputDir)
+                val result = processor.processApk(uri, outputDir) { msg ->
+                    _processingLabel.value = msg
+                }
                 result.onSuccess { info ->
                     val existingSource = File(outputDir, "source.apk")
                     val sourcePath = if (existingSource.exists()) {
@@ -113,6 +119,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun processApkAtPath(context: Context, path: String) {
         if (_isProcessing.value) return
         _isProcessing.value = true
+        _processingLabel.value = "APK copy हो रही है..."
         viewModelScope.launch {
             try {
                 val apkFile = File(path)
@@ -123,7 +130,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 destFile.parentFile?.mkdirs()
                 apkFile.copyTo(destFile, overwrite = true)
 
-                val result = processor.processApkFromFile(destFile, outputDir)
+                val result = processor.processApkFromFile(destFile, outputDir) { msg ->
+                    _processingLabel.value = msg
+                }
                 result.onSuccess { info ->
                     val project = Project(
                         name = info.packageName.ifEmpty { apkFile.nameWithoutExtension },
